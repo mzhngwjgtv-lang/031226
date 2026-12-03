@@ -1,0 +1,1346 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Лаборатория нейросетей: Спасти модель от галлюцинаций</title>
+    
+    <!-- Шрифты -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel для обработки JSX в браузере -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Canvas Confetti -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js"></script>
+
+    <style>
+      html, body, #root {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #030712;
+      }
+      @keyframes float {
+        0%, 100% { transform: translateY(0px) scale(1); }
+        50% { transform: translateY(-10px) scale(1.05); }
+      }
+      .animate-float {
+        animation: float 2.5s ease-in-out infinite;
+      }
+      @keyframes shake {
+        0%, 100% { transform: translateX(0); }
+        10%, 30%, 50%, 70%, 90% { transform: translateX(-4px); }
+        20%, 40%, 60%, 80% { transform: translateX(4px); }
+      }
+      .animate-shake {
+        animation: shake 0.5s ease-in-out;
+      }
+      @keyframes fadeInDown {
+        from { opacity: 0; transform: translate(-50%, -10px); }
+        to { opacity: 1; transform: translate(-50%, 0); }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+      const { useState, useEffect, useRef, useCallback } = React;
+
+      // ============ AUDIO ENGINE ============
+      class AudioEngine {
+        constructor() {
+          this.ctx = null;
+        }
+
+        getCtx() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioCtx();
+          }
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+          return this.ctx;
+        }
+
+        click() {
+          try {
+            const ctx = this.getCtx();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.frequency.setValueAtTime(800, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.05);
+            gain.gain.setValueAtTime(0.3, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.1);
+            osc.start(ctx.currentTime);
+            osc.stop(ctx.currentTime + 0.1);
+          } catch(e) {}
+        }
+
+        pickup() {
+          try {
+            const ctx = this.getCtx();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(400, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.15);
+            gain.gain.setValueAtTime(0.2, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.2);
+            osc.start(ctx.currentTime);
+            osc.stop(ctx.currentTime + 0.2);
+          } catch(e) {}
+        }
+
+        mount() {
+          try {
+            const ctx = this.getCtx();
+            const osc1 = ctx.createOscillator();
+            const gain1 = ctx.createGain();
+            osc1.connect(gain1);
+            gain1.connect(ctx.destination);
+            osc1.type = 'square';
+            osc1.frequency.setValueAtTime(150, ctx.currentTime);
+            gain1.gain.setValueAtTime(0.3, ctx.currentTime);
+            gain1.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.08);
+            osc1.start(ctx.currentTime);
+            osc1.stop(ctx.currentTime + 0.08);
+
+            const osc2 = ctx.createOscillator();
+            const gain2 = ctx.createGain();
+            osc2.connect(gain2);
+            gain2.connect(ctx.destination);
+            osc2.type = 'sine';
+            osc2.frequency.setValueAtTime(880, ctx.currentTime + 0.1);
+            gain2.gain.setValueAtTime(0.2, ctx.currentTime + 0.1);
+            gain2.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+            osc2.start(ctx.currentTime + 0.1);
+            osc2.stop(ctx.currentTime + 0.3);
+          } catch(e) {}
+        }
+
+        error() {
+          try {
+            const ctx = this.getCtx();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(80, ctx.currentTime);
+            gain.gain.setValueAtTime(0.4, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+            osc.start(ctx.currentTime);
+            osc.stop(ctx.currentTime + 0.5);
+
+            const osc2 = ctx.createOscillator();
+            const gain2 = ctx.createGain();
+            osc2.connect(gain2);
+            gain2.connect(ctx.destination);
+            osc2.type = 'sine';
+            osc2.frequency.setValueAtTime(400, ctx.currentTime);
+            osc2.frequency.linearRampToValueAtTime(800, ctx.currentTime + 0.2);
+            osc2.frequency.linearRampToValueAtTime(400, ctx.currentTime + 0.4);
+            gain2.gain.setValueAtTime(0.3, ctx.currentTime);
+            gain2.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.6);
+            osc2.start(ctx.currentTime);
+            osc2.stop(ctx.currentTime + 0.6);
+          } catch(e) {}
+        }
+
+        victory() {
+          try {
+            const ctx = this.getCtx();
+            const notes = [523.25, 659.25, 783.99, 1046.5];
+            notes.forEach((freq, i) => {
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.connect(gain);
+              gain.connect(ctx.destination);
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.15);
+              gain.gain.setValueAtTime(0.3, ctx.currentTime + i * 0.15);
+              gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + i * 0.15 + 0.8);
+              osc.start(ctx.currentTime + i * 0.15);
+              osc.stop(ctx.currentTime + i * 0.15 + 0.8);
+            });
+          } catch(e) {}
+        }
+
+        doorOpen() {
+          try {
+            const ctx = this.getCtx();
+            const bufferSize = ctx.sampleRate * 1;
+            const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+              data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.3));
+            }
+            const source = ctx.createBufferSource();
+            source.buffer = buffer;
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(200, ctx.currentTime);
+            filter.frequency.linearRampToValueAtTime(2000, ctx.currentTime + 0.5);
+            const gain = ctx.createGain();
+            gain.gain.setValueAtTime(0.4, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 1);
+            source.connect(filter);
+            filter.connect(gain);
+            gain.connect(ctx.destination);
+            source.start(ctx.currentTime);
+          } catch(e) {}
+        }
+      }
+
+      const audio = new AudioEngine();
+
+      // ============ GAME DATA ============
+      const ITEMS = [
+        { id: 'flashdrive', emoji: '💾', name: 'Fact Sheet.txt', targetStation: 1 },
+        { id: 'regulator', emoji: '🎛️', name: 'Temperature', targetStation: 2 },
+        { id: 'neurochip', emoji: '🧬', name: 'Role: Методист', targetStation: 3 },
+        { id: 'cable', emoji: '🔌', name: 'Optical Cable Vision', targetStation: 4 },
+        { id: 'stamp', emoji: '🛡️', name: 'Анонимайзер 152-ФЗ', targetStation: 5 },
+      ];
+
+      const INITIAL_STATIONS = [
+        { id: 1, name: 'Серверная стойка', question: 'Почему языковая модель вообще "галлюцинирует"?', codeDigit: '4', solved: false, itemRequired: 'flashdrive' },
+        { id: 2, name: 'Пульт управления', question: 'Что произойдет, если для строгого регламента выставить Temperature = 0.2?', codeDigit: '8', solved: false, itemRequired: 'regulator' },
+        { id: 3, name: 'Консоль мониторов', question: 'Какую главную архитектурную функцию несет тег [Роль: Методист высшей категории]?', codeDigit: '1', solved: false, itemRequired: 'neurochip' },
+        { id: 4, name: 'Vision-сканер', question: 'Что означает свойство "мультимодальности" современной модели?', codeDigit: '5', solved: false, itemRequired: 'cable' },
+        { id: 5, name: 'Фильтр безопасности', question: 'Как по закону (152-ФЗ) педагог обязан поступить с персональными данными детей перед отправкой в облачную LLM?', codeDigit: '2', solved: false, itemRequired: 'stamp' },
+      ];
+
+      const ANSWER_OPTIONS = {
+        1: {
+          correct: 'Она предсказывает вероятное следующее слово по статистике, не проверяя научную истину',
+          wrong: [
+            'Модель специально вводит пользователя в заблуждение для проверки его критического мышления',
+            'Это сбой в аппаратном обеспечении GPU-кластера при перегреве',
+            'Модель копирует ответы из закрытых баз данных без лицензии',
+          ],
+        },
+        2: {
+          correct: 'Модель станет отвечать максимально детерминированно, предсказуемо и строго по фактам',
+          wrong: [
+            'Модель начнёт генерировать только креативные и нестандартные ответы',
+            'Temperature не влияет на качество — это маркетинговый параметр',
+            'Модель полностью отключится и перестанет генерировать текст',
+          ],
+        },
+        3: {
+          correct: 'Активирует профессиональный тезаурус, логику рассуждений эксперта и отсекает воду',
+          wrong: [
+            'Модель начинает отвечать только стихами и метафорами для креатива',
+            'Тег не имеет значения — модель полностью игнорирует системные промпты',
+            'Модель переключается в режим мультиязычного перевода в реальном времени',
+          ],
+        },
+        4: {
+          correct: 'Способность одновременно распознавать и связывать текст, фото, звук и таблицы',
+          wrong: [
+            'Модель может работать только на нескольких серверах одновременно',
+            'Модель поддерживает только два языка программирования одновременно',
+            'Мультимодальность означает наличие нескольких пользовательских интерфейсов',
+          ],
+        },
+        5: {
+          correct: 'Полностью деперсонализировать данные (заменить ФИО псевдонимами, скрыть телефоны)',
+          wrong: [
+            'Достаточно добавить disclaimer в конце промпта о согласии',
+            'Отправить как есть — облачные сервисы сами защищают данные по умолчанию',
+            'Зашифровать данные паролем 1234 и отправить ключ в комментариях к файлу',
+          ],
+        },
+      };
+
+      // ============ STATION MODAL ============
+      function StationModal({ station, answers, onAnswer, onClose }) {
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)' }}>
+            <div className="w-full max-w-lg rounded-2xl p-6" style={{
+              background: 'linear-gradient(135deg, rgba(3,7,18,0.97), rgba(30,27,75,0.97))',
+              border: '1px solid rgba(34,211,238,0.3)',
+              boxShadow: '0 0 60px rgba(34,211,238,0.2)',
+            }}>
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ background: 'rgba(34,211,238,0.2)', border: '1px solid rgba(34,211,238,0.4)' }}>
+                  <span className="text-lg">🔬</span>
+                </div>
+                <div>
+                  <h3 className="text-base font-bold" style={{ color: '#22d3ee', fontFamily: 'Orbitron, sans-serif' }}>
+                    Калибровка: {station.name}
+                  </h3>
+                  <p className="text-[10px] text-gray-500">Станция {station.id} / 5</p>
+                </div>
+              </div>
+              <div className="mb-5 p-3 rounded-lg" style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(34,211,238,0.1)' }}>
+                <p className="text-gray-200 text-sm leading-relaxed" style={{ fontFamily: 'JetBrains Mono, monospace' }}>
+                  ❓ {station.question}
+                </p>
+              </div>
+              <div className="space-y-2">
+                {answers.map((opt, i) => (
+                  <button
+                    key={i}
+                    onClick={() => { audio.click(); onAnswer(opt); }}
+                    className="w-full text-left px-4 py-3 rounded-lg transition-all duration-200 hover:scale-[1.01] active:scale-[0.99]"
+                    style={{
+                      background: 'rgba(255,255,255,0.04)',
+                      border: '1px solid rgba(34,211,238,0.15)',
+                      color: '#e2e8f0',
+                      fontSize: '0.78rem',
+                      fontFamily: 'JetBrains Mono, monospace',
+                      lineHeight: '1.4',
+                    }}
+                    onMouseEnter={e => { e.currentTarget.style.background = 'rgba(34,211,238,0.1)'; e.currentTarget.style.borderColor = 'rgba(34,211,238,0.4)'; }}
+                    onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.borderColor = 'rgba(34,211,238,0.15)'; }}
+                  >
+                    <span className="mr-2 font-bold" style={{ color: '#c084fc' }}>{String.fromCharCode(65 + i)}.</span>
+                    {opt}
+                  </button>
+                ))}
+              </div>
+              <button onClick={onClose} className="mt-4 text-xs text-gray-500 hover:text-gray-300 transition-colors">
+                ← Отменить
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      // ============ NUMPAD MODAL ============
+      function NumpadModal({ input, setInput, onSubmit, onClose }) {
+        const handlePress = (digit) => {
+          audio.click();
+          if (input.length < 5) {
+            setInput(input + digit);
+          }
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)' }}>
+            <div className="w-full max-w-xs rounded-2xl p-6 text-center" style={{
+              background: 'linear-gradient(135deg, rgba(3,7,18,0.97), rgba(30,27,75,0.97))',
+              border: '1px solid rgba(16,185,129,0.3)',
+              boxShadow: '0 0 60px rgba(16,185,129,0.2)',
+            }}>
+              <h3 className="text-base font-bold mb-1" style={{ color: '#10b981', fontFamily: 'Orbitron, sans-serif' }}>
+                🔐 КОДОВАЯ ПАНЕЛЬ
+              </h3>
+              <p className="text-[10px] text-gray-500 mb-4">Введите 5-значный шифр эвакуации</p>
+              <div className="flex justify-center gap-2 mb-5">
+                {[0, 1, 2, 3, 4].map(i => (
+                  <div key={i} className="w-10 h-12 flex items-center justify-center rounded-lg text-xl font-bold transition-all"
+                    style={{
+                      background: input[i] ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.05)',
+                      border: `2px solid ${input[i] ? '#10b981' : 'rgba(255,255,255,0.1)'}`,
+                      color: '#10b981',
+                      fontFamily: 'Orbitron, sans-serif',
+                      boxShadow: input[i] ? '0 0 10px rgba(16,185,129,0.3)' : 'none',
+                    }}>
+                    {input[i] || '·'}
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-3 gap-2 mb-4">
+                {['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '✓'].map((key) => (
+                  <button
+                    key={key}
+                    onClick={() => {
+                      if (key === '⌫') { setInput(input.slice(0, -1)); audio.click(); }
+                      else if (key === '✓') { if (input.length === 5) onSubmit(); }
+                      else { handlePress(key); }
+                    }}
+                    className="py-3 rounded-lg font-bold text-lg transition-all active:scale-95"
+                    style={{
+                      background: key === '✓' ? (input.length === 5 ? 'rgba(16,185,129,0.3)' : 'rgba(255,255,255,0.02)') :
+                                 key === '⌫' ? 'rgba(239,68,68,0.1)' : 'rgba(255,255,255,0.05)',
+                      border: `1px solid ${key === '✓' && input.length === 5 ? '#10b981' : 'rgba(255,255,255,0.1)'}`,
+                      color: key === '✓' && input.length === 5 ? '#10b981' : key === '⌫' ? '#ef4444' : '#e2e8f0',
+                      fontFamily: 'Orbitron, sans-serif',
+                    }}
+                  >
+                    {key}
+                  </button>
+                ))}
+              </div>
+              <button onClick={onClose} className="text-xs text-gray-500 hover:text-gray-300 transition-colors">
+                ← Отмена
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      // ============ AUTHOR MODAL ============
+      function AuthorModal({ onClose }) {
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)' }}>
+            <div className="w-full max-w-md rounded-2xl p-6" style={{
+              background: 'linear-gradient(135deg, rgba(3,7,18,0.97), rgba(30,27,75,0.97))',
+              border: '1px solid rgba(192,132,252,0.3)',
+              boxShadow: '0 0 60px rgba(192,132,252,0.2)',
+            }}>
+              <div className="text-center mb-5">
+                <img
+                  src="https://i.oneme.ru/i?r=B0dHQN0Qr3SEKX3_pN3UAD08V7oxEBJK3ls4fezOBTvrJZS6JsGyXWeYNFzZqxmPE4XCMcQWmylEmbETbLL7XBII9sWfn84d"
+                  alt="Автор"
+                  className="w-20 h-20 rounded-full mx-auto mb-3 object-cover"
+                  style={{ border: '3px solid #c084fc', boxShadow: '0 0 20px rgba(192,132,252,0.5)' }}
+                />
+                <h3 className="text-lg font-bold" style={{ color: '#c084fc', fontFamily: 'Orbitron, sans-serif' }}>
+                  Антон Александрович Шарапов
+                </h3>
+                <p className="text-gray-400 text-xs mt-2 leading-relaxed" style={{ fontFamily: 'JetBrains Mono, monospace' }}>
+                  Преподаватель-исследователь, методист высшей категории,<br/>
+                  эксперт по практическому внедрению ИИ в образование
+                </p>
+              </div>
+              <div className="space-y-2 mb-5">
+                <p className="text-gray-300 text-sm text-center">📞 +7 (950) 032-03-08</p>
+                <a href="https://t.me/sharapov_rf" target="_blank" rel="noopener noreferrer"
+                  className="block px-4 py-2.5 rounded-lg text-center text-sm font-bold transition-all hover:scale-[1.02]"
+                  style={{ background: 'rgba(34,211,238,0.15)', color: '#22d3ee', border: '1px solid rgba(34,211,238,0.3)' }}>
+                  📱 Telegram-канал: t.me/sharapov_rf
+                </a>
+                <a href="https://max.ru/channel_sharapov" target="_blank" rel="noopener noreferrer"
+                  className="block px-4 py-2.5 rounded-lg text-center text-sm font-bold transition-all hover:scale-[1.02]"
+                  style={{ background: 'rgba(192,132,252,0.15)', color: '#c084fc', border: '1px solid rgba(192,132,252,0.3)' }}>
+                  🌐 Канал в МАКС: max.ru/channel_sharapov
+                </a>
+              </div>
+              <div className="flex justify-center gap-4 mb-5">
+                <div className="text-center">
+                  <img src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=https://t.me/sharapov_rf" alt="QR Telegram" className="rounded" style={{ border: '2px solid #22d3ee' }} />
+                  <p className="text-[10px] text-gray-500 mt-1">Telegram</p>
+                </div>
+                <div className="text-center">
+                  <img src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=https://max.ru/channel_sharapov" alt="QR МАКС" className="rounded" style={{ border: '2px solid #c084fc' }} />
+                  <p className="text-[10px] text-gray-500 mt-1">Канал МАКС</p>
+                </div>
+              </div>
+              <button onClick={onClose} className="w-full py-2.5 rounded-lg text-sm font-bold transition-all hover:bg-white/5" style={{ background: 'rgba(255,255,255,0.05)', color: '#94a3b8', border: '1px solid rgba(255,255,255,0.1)' }}>
+                Закрыть
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      // ============ MAIN COMPONENT ============
+      function App() {
+        const [gameState, setGameState] = useState('intro');
+        const [timeLeft, setTimeLeft] = useState(600);
+        const [lives, setLives] = useState(3);
+        const [inventory, setInventory] = useState([]);
+        const [stations, setStations] = useState(INITIAL_STATIONS.map(s => ({...s})));
+        const [exitCode, setExitCode] = useState([null, null, null, null, null]);
+        const [activeStation, setActiveStation] = useState(null);
+        const [showNumpad, setShowNumpad] = useState(false);
+        const [numpadInput, setNumpadInput] = useState('');
+        const [showAuthor, setShowAuthor] = useState(false);
+        const [playerName, setPlayerName] = useState('');
+        const [shaking, setShaking] = useState(false);
+        const [dragItem, setDragItem] = useState(null);
+        const [dragPos, setDragPos] = useState({ x: 0, y: 0 });
+        const [hoveredZone, setHoveredZone] = useState(null);
+        const [collectedItems, setCollectedItems] = useState([]);
+        const [showSuccessMsg, setShowSuccessMsg] = useState('');
+        const [shuffledAnswers, setShuffledAnswers] = useState({});
+
+        const containerRef = useRef(null);
+        const canvasRef = useRef(null);
+        const timerRef = useRef(null);
+        const hoveredZoneRef = useRef(null);
+        const dragItemRef = useRef(null);
+
+        useEffect(() => { hoveredZoneRef.current = hoveredZone; }, [hoveredZone]);
+        useEffect(() => { dragItemRef.current = dragItem; }, [dragItem]);
+
+        useEffect(() => {
+          if (gameState === 'playing') {
+            timerRef.current = setInterval(() => {
+              setTimeLeft(prev => {
+                if (prev <= 1) {
+                  setGameState('gameover');
+                  return 0;
+                }
+                return prev - 1;
+              });
+            }, 1000);
+          }
+          return () => {
+            if (timerRef.current) clearInterval(timerRef.current);
+          };
+        }, [gameState]);
+
+        const startGame = () => {
+          audio.click();
+          setGameState('playing');
+          setTimeLeft(600);
+          setLives(3);
+          setInventory([]);
+          setStations(INITIAL_STATIONS.map(s => ({ ...s, solved: false })));
+          setExitCode([null, null, null, null, null]);
+          setCollectedItems([]);
+          setNumpadInput('');
+          setShowSuccessMsg('');
+        };
+
+        const collectItem = (item) => {
+          if (collectedItems.includes(item.id)) return;
+          audio.pickup();
+          setInventory(prev => [...prev, item]);
+          setCollectedItems(prev => [...prev, item.id]);
+        };
+
+        const handleWrongAnswer = useCallback(() => {
+          audio.error();
+          setShaking(true);
+          setTimeout(() => setShaking(false), 500);
+          setLives(prev => {
+            const newLives = prev - 1;
+            if (newLives <= 0) {
+              setTimeout(() => setGameState('gameover'), 600);
+            }
+            return newLives;
+          });
+        }, []);
+
+        const handleDropOnStation = useCallback((stationId) => {
+          const item = dragItemRef.current;
+          if (!item) return;
+
+          setStations(prevStations => {
+            const station = prevStations.find(s => s.id === stationId);
+            if (!station || station.solved) return prevStations;
+
+            if (item.targetStation === stationId) {
+              audio.mount();
+              setTimeout(() => {
+                setActiveStation(station);
+                const options = ANSWER_OPTIONS[stationId];
+                const shuffled = [options.correct, ...options.wrong].sort(() => Math.random() - 0.5);
+                setShuffledAnswers(prev => ({ ...prev, [stationId]: shuffled }));
+              }, 100);
+            } else {
+              handleWrongAnswer();
+            }
+            return prevStations;
+          });
+
+          setDragItem(null);
+          setHoveredZone(null);
+        }, [handleWrongAnswer]);
+
+        const answerQuestion = (answer) => {
+          if (!activeStation) return;
+          const options = ANSWER_OPTIONS[activeStation.id];
+          if (answer === options.correct) {
+            audio.mount();
+            setStations(prev => prev.map(s => s.id === activeStation.id ? { ...s, solved: true } : s));
+            setInventory(prev => prev.filter(i => i.id !== activeStation.itemRequired));
+            const stationIndex = activeStation.id - 1;
+            setExitCode(prev => {
+              const newCode = [...prev];
+              newCode[stationIndex] = activeStation.codeDigit;
+              return newCode;
+            });
+            setShowSuccessMsg(`✅ Станция ${activeStation.id} калибрована! Цифра шифра: ${activeStation.codeDigit}`);
+            setTimeout(() => setShowSuccessMsg(''), 3000);
+            setActiveStation(null);
+          } else {
+            handleWrongAnswer();
+            setActiveStation(null);
+          }
+        };
+
+        const handleNumpadSubmit = () => {
+          if (numpadInput === '48152') {
+            audio.doorOpen();
+            setTimeout(() => {
+              audio.victory();
+              if (window.confetti) {
+                window.confetti({ particleCount: 200, spread: 100, origin: { y: 0.6 }, colors: ['#22d3ee', '#c084fc', '#10b981'] });
+                setTimeout(() => window.confetti({ particleCount: 100, spread: 60, origin: { x: 0.2, y: 0.5 } }), 300);
+                setTimeout(() => window.confetti({ particleCount: 100, spread: 60, origin: { x: 0.8, y: 0.5 } }), 600);
+              }
+              setGameState('victory');
+            }, 1000);
+          } else {
+            audio.error();
+            setNumpadInput('');
+            setShaking(true);
+            setTimeout(() => setShaking(false), 500);
+          }
+        };
+
+        const drawRealQR = (ctx, x, y, size, data) => {
+          const modules = 25;
+          const cellSize = size / modules;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x, y, size, size);
+
+          let seed = 0;
+          for (let i = 0; i < data.length; i++) {
+            seed = ((seed << 5) - seed + data.charCodeAt(i)) | 0;
+          }
+
+          ctx.fillStyle = '#000000';
+          const drawFinder = (ox, oy) => {
+            for (let r = 0; r < 7; r++) {
+              for (let c = 0; c < 7; c++) {
+                if (r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4)) {
+                  ctx.fillRect(x + (ox + c) * cellSize, y + (oy + r) * cellSize, cellSize, cellSize);
+                }
+              }
+            }
+          };
+
+          drawFinder(0, 0);
+          drawFinder(modules - 7, 0);
+          drawFinder(0, modules - 7);
+
+          for (let i = 8; i < modules - 8; i++) {
+            if (i % 2 === 0) {
+              ctx.fillRect(x + i * cellSize, y + 6 * cellSize, cellSize, cellSize);
+              ctx.fillRect(x + 6 * cellSize, y + i * cellSize, cellSize, cellSize);
+            }
+          }
+
+          const ax = modules - 9, ay = modules - 9;
+          for (let r = -2; r <= 2; r++) {
+            for (let c = -2; c <= 2; c++) {
+              if (Math.abs(r) === 2 || Math.abs(c) === 2 || (r === 0 && c === 0)) {
+                ctx.fillRect(x + (ax + c) * cellSize, y + (ay + r) * cellSize, cellSize, cellSize);
+              }
+            }
+          }
+
+          const isReserved = (r, c) => {
+            if (r < 9 && c < 9) return true;
+            if (r < 9 && c >= modules - 8) return true;
+            if (r >= modules - 8 && c < 9) return true;
+            if (r === 6 || c === 6) return true;
+            if (r >= ay - 2 && r <= ay + 2 && c >= ax - 2 && c <= ax + 2) return true;
+            return false;
+          };
+
+          let rng = Math.abs(seed);
+          for (let r = 0; r < modules; r++) {
+            for (let c = 0; c < modules; c++) {
+              if (isReserved(r, c)) continue;
+              rng = (rng * 1103515245 + 12345) & 0x7fffffff;
+              if (rng % 3 !== 0) {
+                ctx.fillRect(x + c * cellSize, y + r * cellSize, cellSize, cellSize);
+              }
+            }
+          }
+        };
+
+        const generateCertificate = () => {
+          const canvas = canvasRef.current;
+          if (!canvas) return;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return;
+
+          canvas.width = 1200;
+          canvas.height = 800;
+
+          const grad = ctx.createLinearGradient(0, 0, 1200, 800);
+          grad.addColorStop(0, '#030712');
+          grad.addColorStop(0.5, '#1e1b4b');
+          grad.addColorStop(1, '#030712');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, 1200, 800);
+
+          ctx.strokeStyle = 'rgba(34,211,238,0.05)';
+          ctx.lineWidth = 1;
+          for (let i = 0; i < 1200; i += 40) {
+            ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 800); ctx.stroke();
+          }
+          for (let i = 0; i < 800; i += 40) {
+            ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(1200, i); ctx.stroke();
+          }
+
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 4;
+          ctx.shadowColor = '#22d3ee';
+          ctx.shadowBlur = 20;
+          ctx.strokeRect(20, 20, 1160, 760);
+          ctx.shadowBlur = 0;
+
+          ctx.strokeStyle = '#c084fc';
+          ctx.lineWidth = 2;
+          ctx.shadowColor = '#c084fc';
+          ctx.shadowBlur = 10;
+          ctx.strokeRect(35, 35, 1130, 730);
+          ctx.shadowBlur = 0;
+
+          const drawCorner = (x, y, flipX, flipY) => {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, 30);
+            ctx.lineTo(0, 0);
+            ctx.lineTo(30, 0);
+            ctx.stroke();
+            ctx.restore();
+          };
+          drawCorner(45, 45, false, false);
+          drawCorner(1155, 45, true, false);
+          drawCorner(45, 755, false, true);
+          drawCorner(1155, 755, true, true);
+
+          ctx.fillStyle = '#22d3ee';
+          ctx.shadowColor = '#22d3ee';
+          ctx.shadowBlur = 15;
+          ctx.font = 'bold 26px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('СЕРТИФИКАТ КВАЛИФИКАЦИОННОГО ПРАКТИКУМА', 600, 85);
+          ctx.shadowBlur = 0;
+
+          ctx.fillStyle = '#c084fc';
+          ctx.font = '16px sans-serif';
+          ctx.fillText('AI-LAB ESCAPE ROOM: СПАСТИ МОДЕЛЬ ОТ ГАЛЛЮЦИНАЦИЙ', 600, 118);
+
+          ctx.strokeStyle = 'rgba(34,211,238,0.3)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(200, 140);
+          ctx.lineTo(1000, 140);
+          ctx.stroke();
+
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '14px sans-serif';
+          ctx.fillText('Настоящий сертификат подтверждает, что', 600, 170);
+
+          ctx.fillStyle = '#10b981';
+          ctx.shadowColor = '#10b981';
+          ctx.shadowBlur = 10;
+          ctx.font = 'bold 34px sans-serif';
+          ctx.fillText(playerName || 'Участник практикума', 600, 220);
+          ctx.shadowBlur = 0;
+
+          ctx.strokeStyle = 'rgba(16,185,129,0.3)';
+          ctx.beginPath();
+          ctx.moveTo(250, 240);
+          ctx.lineTo(950, 240);
+          ctx.stroke();
+
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = '15px sans-serif';
+          ctx.textAlign = 'left';
+          const competencies = [
+            '✅  Fact Sheet — верификация фактологии генеративных LLM',
+            '✅  Калибровка Temperature — детерминированный вывод модели',
+            '✅  Ролевой инжиниринг — активация экспертного тезауруса',
+            '✅  Мультимодальность — связывание текст / фото / звук / таблицы',
+            '✅  152-ФЗ — деперсонализация данных учащихся в облачных LLM',
+          ];
+          competencies.forEach((comp, i) => {
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillText(comp, 120, 285 + i * 38);
+          });
+
+          ctx.strokeStyle = 'rgba(192,132,252,0.3)';
+          ctx.beginPath();
+          ctx.moveTo(100, 485);
+          ctx.lineTo(800, 485);
+          ctx.stroke();
+
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '13px sans-serif';
+          const today = new Date().toLocaleDateString('ru-RU', { day: '2-digit', month: 'long', year: 'numeric' });
+          ctx.fillText(`Дата выдачи: ${today}`, 120, 515);
+          ctx.fillText('Протокол верификации: #AI-LAB-48152', 120, 540);
+          ctx.fillStyle = '#c084fc';
+          ctx.font = 'bold 14px sans-serif';
+          ctx.fillText('Наставник: Шарапов Антон Александрович', 120, 570);
+
+          ctx.fillStyle = '#22d3ee';
+          ctx.font = '12px sans-serif';
+          ctx.fillText('Telegram: t.me/sharapov_rf', 120, 610);
+          ctx.fillStyle = '#c084fc';
+          ctx.fillText('Канал МАКС: max.ru/channel_sharapov', 120, 632);
+
+          ctx.fillStyle = 'rgba(255,255,255,0.05)';
+          ctx.fillRect(900, 510, 240, 240);
+          ctx.strokeStyle = 'rgba(34,211,238,0.3)';
+          ctx.strokeRect(900, 510, 240, 240);
+
+          drawRealQR(ctx, 920, 520, 200, 'https://t.me/sharapov_rf');
+
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('Сканируйте для связи с автором', 1020, 740);
+          ctx.fillText('t.me/sharapov_rf', 1020, 755);
+
+          const link = document.createElement('a');
+          link.download = `certificate_ai_lab_${playerName || 'participant'}.png`;
+          link.href = canvas.toDataURL('image/png');
+          link.click();
+        };
+
+        const handleDragStart = (e, item) => {
+          e.preventDefault();
+          e.stopPropagation();
+          audio.click();
+          setDragItem(item);
+          setDragPos({ x: e.clientX, y: e.clientY });
+        };
+
+        useEffect(() => {
+          const handleMove = (e) => {
+            if (!dragItemRef.current) return;
+            setDragPos({ x: e.clientX, y: e.clientY });
+
+            const container = containerRef.current;
+            if (!container) return;
+            const rect = container.getBoundingClientRect();
+            const relX = (e.clientX - rect.left) / rect.width;
+            const relY = (e.clientY - rect.top) / rect.height;
+
+            let zone = null;
+            if (relX >= 0.03 && relX <= 0.20 && relY >= 0.15 && relY <= 0.85) zone = 1;
+            else if (relX >= 0.22 && relX <= 0.37 && relY >= 0.35 && relY <= 0.85) zone = 2;
+            else if (relX >= 0.38 && relX <= 0.53 && relY >= 0.20 && relY <= 0.65) zone = 3;
+            else if (relX >= 0.54 && relX <= 0.72 && relY >= 0.20 && relY <= 0.55) zone = 4;
+            else if (relX >= 0.54 && relX <= 0.72 && relY >= 0.58 && relY <= 0.88) zone = 5;
+
+            setHoveredZone(zone);
+          };
+
+          const handleUp = () => {
+            if (dragItemRef.current && hoveredZoneRef.current) {
+              handleDropOnStation(hoveredZoneRef.current);
+            }
+            setDragItem(null);
+            setHoveredZone(null);
+          };
+
+          window.addEventListener('pointermove', handleMove);
+          window.addEventListener('pointerup', handleUp);
+          return () => {
+            window.removeEventListener('pointermove', handleMove);
+            window.removeEventListener('pointerup', handleUp);
+          };
+        }, [handleDropOnStation]);
+
+        const formatTime = (seconds) => {
+          const m = Math.floor(seconds / 60);
+          const s = seconds % 60;
+          return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+        };
+
+        const allSolved = stations.every(s => s.solved);
+
+        if (gameState === 'intro') {
+          return (
+            <div className="w-full h-full flex items-center justify-center" style={{ background: 'linear-gradient(135deg, #030712 0%, #1e1b4b 50%, #030712 100%)' }}>
+              <div className="text-center p-8 max-w-2xl">
+                <div className="text-6xl mb-6 animate-pulse">🧠</div>
+                <h1 className="text-3xl md:text-4xl font-bold mb-4" style={{ color: '#22d3ee', textShadow: '0 0 30px rgba(34,211,238,0.5)', fontFamily: 'Orbitron, sans-serif' }}>
+                  ЛАБОРАТОРИЯ НЕЙРОСЕТЕЙ
+                </h1>
+                <h2 className="text-xl md:text-2xl mb-6" style={{ color: '#c084fc', fontFamily: 'Orbitron, sans-serif' }}>
+                  Спасти модель от галлюцинаций
+                </h2>
+                <div className="mb-8 text-left p-6 rounded-xl" style={{ background: 'rgba(255,255,255,0.05)', backdropFilter: 'blur(10px)', border: '1px solid rgba(34,211,238,0.2)' }}>
+                  <p className="text-gray-300 mb-3 text-sm leading-relaxed" style={{ fontFamily: 'JetBrains Mono, monospace' }}>
+                    ⚠️ КРИТИЧЕСКИЙ СБОЙ: Языковая модель в учебном контуре начала генерировать галлюцинации.
+                    5 ключевых систем калибровки вышли из строя.
+                  </p>
+                  <p className="text-gray-300 mb-3 text-sm leading-relaxed" style={{ fontFamily: 'JetBrains Mono, monospace' }}>
+                    🔧 ВАША ЗАДАЧА: Найти 5 артефактов в лаборатории, перетащить их в правильные приборы,
+                    пройти диагностические кейсы и ввести код эвакуации <span style={{color:'#10b981'}}>48152</span>.
+                  </p>
+                  <p className="text-gray-300 text-sm leading-relaxed" style={{ fontFamily: 'JetBrains Mono, monospace' }}>
+                    ⏱️ Время: 10 минут &nbsp;|&nbsp; ❤️ Жизни: 3 &nbsp;|&nbsp; 🎯 Механика: Point & Click + Drag & Drop
+                  </p>
+                </div>
+                <button
+                  onClick={startGame}
+                  className="px-8 py-4 text-lg font-bold rounded-xl transition-all duration-300 hover:scale-105 active:scale-95"
+                  style={{
+                    background: 'linear-gradient(135deg, #22d3ee, #c084fc)',
+                    color: '#030712',
+                    fontFamily: 'Orbitron, sans-serif',
+                    boxShadow: '0 0 30px rgba(34,211,238,0.4)',
+                  }}
+                >
+                  ▶ НАЧАТЬ КАЛИБРОВКУ
+                </button>
+                <button
+                  onClick={() => { audio.click(); setShowAuthor(true); }}
+                  className="block mx-auto mt-4 px-6 py-2 text-sm rounded-lg transition-all hover:bg-white/5"
+                  style={{ color: '#94a3b8', border: '1px solid rgba(148,163,184,0.3)' }}
+                >
+                  👤 Об авторе и контакты
+                </button>
+              </div>
+              {showAuthor && <AuthorModal onClose={() => setShowAuthor(false)} />}
+            </div>
+          );
+        }
+
+        if (gameState === 'gameover') {
+          return (
+            <div className="w-full h-full flex items-center justify-center" style={{ background: 'linear-gradient(135deg, #1a0000 0%, #030712 100%)' }}>
+              <div className="text-center p-8">
+                <div className="text-6xl mb-6">🚨</div>
+                <h1 className="text-3xl font-bold mb-4" style={{ color: '#ef4444', fontFamily: 'Orbitron, sans-serif', textShadow: '0 0 30px rgba(239,68,68,0.5)' }}>
+                  АВАРИЙНАЯ БЛОКИРОВКА
+                </h1>
+                <p className="text-gray-400 mb-6 max-w-md" style={{ fontFamily: 'JetBrains Mono, monospace' }}>
+                  {lives <= 0 ? 'Система стабильности отказала. Критический сбой калибровки. Модель деградировала.' : 'Время истекло. Модель полностью ушла в галлюцинации.'}
+                </p>
+                <button
+                  onClick={startGame}
+                  className="px-8 py-4 text-lg font-bold rounded-xl transition-all hover:scale-105"
+                  style={{
+                    background: 'linear-gradient(135deg, #ef4444, #c084fc)',
+                    color: '#fff',
+                    fontFamily: 'Orbitron, sans-serif',
+                  }}
+                >
+                  🔄 ПЕРЕЗАПУСК СИСТЕМЫ
+                </button>
+              </div>
+            </div>
+          );
+        }
+
+        if (gameState === 'victory') {
+          return (
+            <div className="w-full h-full overflow-y-auto" style={{ background: 'linear-gradient(135deg, #030712 0%, #1e1b4b 50%, #030712 100%)' }}>
+              <div className="max-w-4xl mx-auto p-6 text-center">
+                <div className="text-6xl mb-4">🎉</div>
+                <h1 className="text-3xl md:text-4xl font-bold mb-2" style={{ color: '#10b981', fontFamily: 'Orbitron, sans-serif', textShadow: '0 0 30px rgba(16,185,129,0.5)' }}>
+                  ШЛЮЗ ОТКРЫТ! МОДЕЛЬ СПАСЕНА!
+                </h1>
+                <p className="text-gray-400 mb-8" style={{ fontFamily: 'JetBrains Mono, monospace' }}>
+                  Все 5 систем калибровки восстановлены. Галлюцинации устранены. Код верификации: #AI-LAB-48152
+                </p>
+
+                <div className="p-6 rounded-xl mb-6 text-left" style={{ background: 'rgba(255,255,255,0.05)', backdropFilter: 'blur(10px)', border: '1px solid rgba(34,211,238,0.2)' }}>
+                  <h3 className="text-lg font-bold mb-4 text-center" style={{ color: '#22d3ee', fontFamily: 'Orbitron, sans-serif' }}>
+                    📜 Именной сертификат инженера
+                  </h3>
+                  <div className="flex flex-col sm:flex-row gap-3 items-center justify-center">
+                    <input
+                      type="text"
+                      placeholder="Введите имя и фамилию участника"
+                      value={playerName}
+                      onChange={e => setPlayerName(e.target.value)}
+                      className="flex-1 max-w-md px-4 py-3 rounded-lg text-center"
+                      style={{
+                        background: 'rgba(0,0,0,0.5)',
+                        border: '1px solid rgba(34,211,238,0.3)',
+                        color: '#e2e8f0',
+                        fontFamily: 'JetBrains Mono, monospace',
+                        outline: 'none',
+                      }}
+                    />
+                    <button
+                      onClick={generateCertificate}
+                      className="px-6 py-3 rounded-lg font-bold transition-all hover:scale-105 whitespace-nowrap"
+                      style={{
+                        background: 'linear-gradient(135deg, #10b981, #22d3ee)',
+                        color: '#030712',
+                        fontFamily: 'Orbitron, sans-serif',
+                      }}
+                    >
+                      📥 Скачать сертификат (PNG)
+                    </button>
+                  </div>
+                  <canvas ref={canvasRef} style={{ display: 'none' }} />
+                </div>
+
+                <div className="p-6 rounded-xl mb-6" style={{ background: 'rgba(255,255,255,0.05)', backdropFilter: 'blur(10px)', border: '1px solid rgba(192,132,252,0.2)' }}>
+                  <div className="flex flex-col md:flex-row items-center gap-6">
+                    <img
+                      src="https://i.oneme.ru/i?r=B0dHQN0Qr3SEKX3_pN3UAD08V7oxEBJK3ls4fezOBTvrJZS6JsGyXWeYNFzZqxmPE4XCMcQWmylEmbETbLL7XBII9sWfn84d"
+                      alt="Автор"
+                      className="w-24 h-24 rounded-full object-cover flex-shrink-0"
+                      style={{ border: '3px solid #c084fc', boxShadow: '0 0 20px rgba(192,132,252,0.5)' }}
+                    />
+                    <div className="text-left">
+                      <h4 className="text-lg font-bold" style={{ color: '#c084fc', fontFamily: 'Orbitron, sans-serif' }}>
+                        Антон Александрович Шарапов
+                      </h4>
+                      <p className="text-gray-400 text-sm mb-2" style={{ fontFamily: 'JetBrains Mono, monospace' }}>
+                        Преподаватель-исследователь, методист высшей категории,<br/>
+                        эксперт по практическому внедрению ИИ в образование
+                      </p>
+                      <p className="text-gray-300 text-sm mb-3">📞 +7 (950) 032-03-08</p>
+                      <div className="flex flex-wrap gap-2">
+                        <a href="https://t.me/sharapov_rf" target="_blank" rel="noopener noreferrer"
+                          className="px-3 py-1.5 rounded text-xs font-bold transition-all hover:scale-105" style={{ background: '#22d3ee', color: '#030712' }}>
+                          📱 Telegram-канал
+                        </a>
+                        <a href="https://max.ru/channel_sharapov" target="_blank" rel="noopener noreferrer"
+                          className="px-3 py-1.5 rounded text-xs font-bold transition-all hover:scale-105" style={{ background: '#c084fc', color: '#030712' }}>
+                          🌐 Канал в МАКС
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex justify-center gap-4 mt-4">
+                    <div className="text-center">
+                      <img src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=https://t.me/sharapov_rf" alt="QR Telegram" className="rounded mx-auto" style={{ border: '2px solid #22d3ee' }} />
+                      <p className="text-xs text-gray-500 mt-1">Telegram</p>
+                    </div>
+                    <div className="text-center">
+                      <img src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=https://max.ru/channel_sharapov" alt="QR МАКС" className="rounded mx-auto" style={{ border: '2px solid #c084fc' }} />
+                      <p className="text-xs text-gray-500 mt-1">Канал МАКС</p>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  onClick={startGame}
+                  className="px-6 py-3 rounded-lg font-bold transition-all hover:scale-105"
+                  style={{ background: 'rgba(255,255,255,0.1)', color: '#e2e8f0', border: '1px solid rgba(255,255,255,0.2)' }}
+                >
+                  🔄 Пройти ещё раз
+                </button>
+              </div>
+            </div>
+          );
+        }
+
+        return (
+          <div
+            ref={containerRef}
+            className={`w-full h-full relative overflow-hidden select-none ${shaking ? 'animate-shake' : ''}`}
+            style={{
+              background: `url('https://image.qwenlm.ai/generated-images/df889eed-f055-4d52-aafe-a5ae303e49a9/_result.png') center center / cover no-repeat`,
+              fontFamily: 'JetBrains Mono, monospace',
+            }}
+          >
+            {/* HUD - Top bar */}
+            <div className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-3 py-2 gap-2"
+              style={{ background: 'rgba(3,7,18,0.88)', backdropFilter: 'blur(12px)', borderBottom: '1px solid rgba(34,211,238,0.2)' }}>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-gray-400">⏱️</span>
+                <span className={`text-base md:text-lg font-bold ${timeLeft < 60 ? 'animate-pulse' : ''}`}
+                  style={{ color: timeLeft < 60 ? '#ef4444' : '#22d3ee', fontFamily: 'Orbitron, sans-serif' }}>
+                  {formatTime(timeLeft)}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1">
+                {[0, 1, 2].map(i => (
+                  <span key={i} className="text-lg md:text-xl transition-all" style={{ opacity: i < lives ? 1 : 0.2, filter: i >= lives ? 'grayscale(1)' : 'none' }}>
+                    ❤️
+                  </span>
+                ))}
+              </div>
+
+              <div className="hidden sm:flex items-center gap-1">
+                <span className="text-xs text-gray-400 mr-1">ШИФР:</span>
+                {exitCode.map((digit, i) => (
+                  <div key={i} className="w-6 h-8 flex items-center justify-center rounded text-xs font-bold"
+                    style={{
+                      background: digit ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.05)',
+                      border: `1px solid ${digit ? '#10b981' : 'rgba(255,255,255,0.1)'}`,
+                      color: digit ? '#10b981' : '#4b5563',
+                      fontFamily: 'Orbitron, sans-serif',
+                    }}>
+                    {digit || '_'}
+                  </div>
+                ))}
+              </div>
+
+              <button
+                onClick={() => { audio.click(); setShowAuthor(true); }}
+                className="px-2 py-1 rounded text-xs transition-all hover:bg-white/5"
+                style={{ background: 'rgba(192,132,252,0.15)', color: '#c084fc', border: '1px solid rgba(192,132,252,0.3)' }}
+              >
+                👤
+              </button>
+            </div>
+
+            {/* Zone 1: Server rack */}
+            <div
+              className="absolute transition-all duration-200"
+              style={{
+                left: '3%', top: '15%', width: '17%', height: '70%',
+                background: hoveredZone === 1 && dragItem ? 'rgba(16,185,129,0.15)' : 'transparent',
+                borderRadius: '8px',
+                boxShadow: stations[0].solved ? 'inset 0 0 40px rgba(16,185,129,0.3)' :
+                           (hoveredZone === 1 && dragItem ? '0 0 25px rgba(16,185,129,0.5), inset 0 0 20px rgba(16,185,129,0.2)' : 'none'),
+                border: hoveredZone === 1 && dragItem ? '2px solid rgba(16,185,129,0.6)' : '2px solid transparent',
+              }}
+            >
+              {stations[0].solved && (
+                <div className="absolute top-2 left-2 text-[10px] px-2 py-0.5 rounded" style={{ background: 'rgba(16,185,129,0.3)', color: '#10b981', border: '1px solid rgba(16,185,129,0.4)' }}>
+                  ✅ Калибровано
+                </div>
+              )}
+              {!collectedItems.includes('neurochip') && (
+                <div
+                  className="absolute cursor-grab active:cursor-grabbing animate-float"
+                  style={{ bottom: '25%', left: '35%', fontSize: '2rem', filter: 'drop-shadow(0 0 12px rgba(192,132,252,0.9))' }}
+                  onClick={() => collectItem(ITEMS[2])}
+                  title="🧬 Нейрочип «Role: Методист»"
+                >
+                  🧬
+                </div>
+              )}
+            </div>
+
+            {/* Zone 2: Control console */}
+            <div
+              className="absolute transition-all duration-200"
+              style={{
+                left: '22%', top: '35%', width: '15%', height: '50%',
+                background: hoveredZone === 2 && dragItem ? 'rgba(16,185,129,0.15)' : 'transparent',
+                borderRadius: '8px',
+                boxShadow: stations[1].solved ? 'inset 0 0 40px rgba(16,185,129,0.3)' :
+                           (hoveredZone === 2 && dragItem ? '0 0 25px rgba(16,185,129,0.5), inset 0 0 20px rgba(16,185,129,0.2)' : 'none'),
+                border: hoveredZone === 2 && dragItem ? '2px solid rgba(16,185,129,0.6)' : '2px solid transparent',
+              }}
+            >
+              {stations[1].solved && (
+                <div className="absolute top-2 left-2 text-[10px] px-2 py-0.5 rounded" style={{ background: 'rgba(16,185,129,0.3)', color: '#10b981', border: '1px solid rgba(16,185,129,0.4)' }}>
+                  ✅ Калибровано
+                </div>
+              )}
+              {!collectedItems.includes('flashdrive') && (
+                <div
+                  className="absolute cursor-grab active:cursor-grabbing animate-float"
+                  style={{ bottom: '18%', right: '15%', fontSize: '1.8rem', filter: 'drop-shadow(0 0 12px rgba(34,211,238,0.9))', animationDelay: '0.5s' }}
+                  onClick={() => collectItem(ITEMS[0])}
+                  title="💾 Флешка «Fact Sheet.txt»"
+                >
+                  💾
+                </div>
+              )}
+              {!collectedItems.includes('regulator') && (
+                <div
+                  className="absolute cursor-grab active:cursor-grabbing animate-float"
+                  style={{ top: '15%', left: '15%', fontSize: '1.8rem', filter: 'drop-shadow(0 0 12px rgba(251,191,36,0.9))', animationDelay: '1s' }}
+                  onClick={() => collectItem(ITEMS[1])}
+                  title="🎛️ Регулятор «Temperature»"
+                >
+                  🎛️
+                </div>
+              )}
+            </div>
+
+            {/* Zone 3: Monitors */}
+            <div
+              className="absolute transition-all duration-200"
+              style={{
+                left: '38%', top: '20%', width: '15%', height: '45%',
+                background: hoveredZone === 3 && dragItem ? 'rgba(16,185,129,0.15)' : 'transparent',
+                borderRadius: '8px',
+                boxShadow: stations[2].solved ? 'inset 0 0 40px rgba(16,185,129,0.3)' :
+                           (hoveredZone === 3 && dragItem ? '0 0 25px rgba(16,185,129,0.5), inset 0 0 20px rgba(16,185,129,0.2)' : 'none'),
+                border: hoveredZone === 3 && dragItem ? '2px solid rgba(16,185,129,0.6)' : '2px solid transparent',
+              }}
+            >
+              {stations[2].solved && (
+                <div className="absolute top-2 left-2 text-[10px] px-2 py-0.5 rounded" style={{ background: 'rgba(16,185,129,0.3)', color: '#10b981', border: '1px solid rgba(16,185,129,0.4)' }}>
+                  ✅ Калибровано
+                </div>
+              )}
+            </div>
+
+            {/* Zone 4: Vision scanner */}
+            <div
+              className="absolute transition-all duration-200"
+              style={{
+                left: '54%', top: '20%', width: '18%', height: '35%',
+                background: hoveredZone === 4 && dragItem ? 'rgba(16,185,129,0.15)' : 'transparent',
+                borderRadius: '8px',
+                boxShadow: stations[3].solved ? 'inset 0 0 40px rgba(16,185,129,0.3)' :
+                           (hoveredZone === 4 && dragItem ? '0 0 25px rgba(16,185,129,0.5), inset 0 0 20px rgba(16,185,129,0.2)' : 'none'),
+                border: hoveredZone === 4 && dragItem ? '2px solid rgba(16,185,129,0.6)' : '2px solid transparent',
+              }}
+            >
+              {stations[3].solved && (
+                <div className="absolute top-2 left-2 text-[10px] px-2 py-0.5 rounded" style={{ background: 'rgba(16,185,129,0.3)', color: '#10b981', border: '1px solid rgba(16,185,129,0.4)' }}>
+                  ✅ Калибровано
+                </div>
+              )}
+              {!collectedItems.includes('cable') && (
+                <div
+                  className="absolute cursor-grab active:cursor-grabbing animate-float"
+                  style={{ bottom: '8%', left: '35%', fontSize: '1.8rem', filter: 'drop-shadow(0 0 12px rgba(34,211,238,0.9))', animationDelay: '1.5s' }}
+                  onClick={() => collectItem(ITEMS[3])}
+                  title="🔌 Оптический кабель Vision"
+                >
+                  🔌
+                </div>
+              )}
+            </div>
+
+            {/* Zone 5: Security filter */}
+            <div
+              className="absolute transition-all duration-200"
+              style={{
+                left: '54%', top: '58%', width: '18%', height: '28%',
+                background: hoveredZone === 5 && dragItem ? 'rgba(16,185,129,0.15)' : 'transparent',
+                borderRadius: '8px',
+                boxShadow: stations[4].solved ? 'inset 0 0 40px rgba(16,185,129,0.3)' :
+                           (hoveredZone === 5 && dragItem ? '0 0 25px rgba(16,185,129,0.5), inset 0 0 20px rgba(16,185,129,0.2)' : 'none'),
+                border: hoveredZone === 5 && dragItem ? '2px solid rgba(16,185,129,0.6)' : '2px solid transparent',
+              }}
+            >
+              {stations[4].solved && (
+                <div className="absolute top-2 left-2 text-[10px] px-2 py-0.5 rounded" style={{ background: 'rgba(16,185,129,0.3)', color: '#10b981', border: '1px solid rgba(16,185,129,0.4)' }}>
+                  ✅ Калибровано
+                </div>
+              )}
+            </div>
+
+            {/* Exit Door */}
+            <div
+              className={`absolute transition-all duration-300 ${allSolved ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+              style={{
+                left: '75%', top: '15%', width: '22%', height: '70%',
+                background: allSolved ? 'rgba(16,185,129,0.06)' : 'rgba(0,0,0,0.05)',
+                borderRadius: '8px',
+                boxShadow: allSolved ? '0 0 50px rgba(16,185,129,0.3), inset 0 0 30px rgba(16,185,129,0.1)' : 'none',
+                border: allSolved ? '2px solid rgba(16,185,129,0.4)' : '2px solid transparent',
+              }}
+              onClick={() => {
+                if (allSolved) {
+                  audio.click();
+                  setShowNumpad(true);
+                }
+              }}
+            >
+              <div className="absolute bottom-6 left-1/2 -translate-x-1/2 text-center whitespace-nowrap">
+                {allSolved ? (
+                  <div className="px-3 py-2 rounded-lg text-xs font-bold animate-pulse" style={{ background: 'rgba(16,185,129,0.3)', color: '#10b981', border: '1px solid #10b981', fontFamily: 'Orbitron, sans-serif' }}>
+                    🔓 ВВЕСТИ КОД
+                  </div>
+                ) : (
+                  <div className="px-3 py-2 rounded-lg text-xs" style={{ background: 'rgba(239,68,68,0.15)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)' }}>
+                    🔒 ЗАБЛОКИРОВАНО
+                  </div>
+                )}
+              </div>
+              {!collectedItems.includes('stamp') && (
+                <div
+                  className="absolute cursor-grab active:cursor-grabbing animate-float"
+                  style={{ bottom: '18%', left: '25%', fontSize: '1.8rem', filter: 'drop-shadow(0 0 12px rgba(251,191,36,0.9))', animationDelay: '2s' }}
+                  onClick={(e) => { e.stopPropagation(); collectItem(ITEMS[4]); }}
+                  title="🛡️ Штамп «Анонимайзер 152-ФЗ»"
+                >
+                  🛡️
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Inventory */}
+            <div className="absolute bottom-0 left-0 right-0 z-20 flex items-center justify-center gap-2 md:gap-3 px-4 py-3"
+              style={{ background: 'rgba(3,7,18,0.92)', backdropFilter: 'blur(12px)', borderTop: '1px solid rgba(34,211,238,0.2)' }}>
+              <span className="text-[10px] text-gray-500 mr-1 hidden sm:inline">ИНВЕНТАРЬ:</span>
+              {inventory.length === 0 && (
+                <span className="text-xs text-gray-600 italic">Исследуйте лабораторию — найдите артефакты...</span>
+              )}
+              {inventory.map(item => (
+                <div
+                  key={item.id}
+                  className="w-12 h-12 md:w-14 md:h-14 flex items-center justify-center rounded-lg cursor-grab active:cursor-grabbing transition-all hover:scale-110 touch-none"
+                  style={{
+                    background: 'rgba(34,211,238,0.1)',
+                    border: '1px solid rgba(34,211,238,0.3)',
+                    boxShadow: '0 0 10px rgba(34,211,238,0.2)',
+                    fontSize: '1.5rem',
+                  }}
+                  onPointerDown={(e) => handleDragStart(e, item)}
+                  title={`${item.name} → перетащите на прибор`}
+                >
+                  {item.emoji}
+                </div>
+              ))}
+            </div>
+
+            {/* Drag Ghost */}
+            {dragItem && (
+              <div
+                className="fixed z-50 pointer-events-none"
+                style={{
+                  left: dragPos.x - 30,
+                  top: dragPos.y - 30,
+                  fontSize: '3.5rem',
+                  filter: 'drop-shadow(0 0 25px rgba(34,211,238,0.9))',
+                }}
+              >
+                {dragItem.emoji}
+              </div>
+            )}
+
+            {/* Success Message */}
+            {showSuccessMsg && (
+              <div className="absolute top-14 left-1/2 -translate-x-1/2 z-40 px-6 py-3 rounded-xl"
+                style={{
+                  background: 'rgba(16,185,129,0.2)',
+                  border: '1px solid #10b981',
+                  color: '#10b981',
+                  fontFamily: 'Orbitron, sans-serif',
+                  fontSize: '0.8rem',
+                  backdropFilter: 'blur(10px)',
+                  animation: 'fadeInDown 0.3s ease',
+                }}>
+                {showSuccessMsg}
+              </div>
+            )}
+
+            {activeStation && (
+              <StationModal
+                station={activeStation}
+                answers={shuffledAnswers[activeStation.id] || []}
+                onAnswer={answerQuestion}
+                onClose={() => setActiveStation(null)}
+              />
+            )}
+
+            {showNumpad && (
+              <NumpadModal
+                input={numpadInput}
+                setInput={setNumpadInput}
+                onSubmit={handleNumpadSubmit}
+                onClose={() => setShowNumpad(false)}
+              />
+            )}
+
+            {showAuthor && <AuthorModal onClose={() => setShowAuthor(false)} />}
+          </div>
+        );
+      }
+
+      const root = ReactDOM.createRoot(document.getElementById('root'));
+      root.render(<App />);
+    </script>
+  </body>
+</html>
